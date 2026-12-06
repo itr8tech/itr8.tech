@@ -5,11 +5,13 @@
 # .forgejo/workflows/, which GitHub ignores, so it only ever runs here.
 #
 # The runner runs this job directly on the mini (runs-on: mini, host mode), so
-# "deploying" is an rsync into a folder that a local web server (Caddy) serves:
+# "deploying" is an rsync into a folder that Caddy on the mini serves by name:
 #
-#   /opt/homebrew/var/www/itr8.tech/  ->  http://mini.local:8100/itr8.tech/
+#   /opt/homebrew/var/www/itr8-tech/  ->  http://itr8-tech.pages.lan.itr8.tech/
 #
-# The site uses only relative links, so it works under a sub-path like that.
+# The site name comes from the repo name (lowercased, dots and underscores
+# become dashes), so this file can be copied into another repo unchanged.
+# http://pages.lan.itr8.tech/ lists every site published this way.
 name: Publish (local)
 
 on:
@@ -18,12 +20,12 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: publish-local-itr8-tech
+  group: publish-local-${{ github.repository }}
   cancel-in-progress: false
 
 env:
-  SITE_DIR: /opt/homebrew/var/www/itr8.tech
-  SITE_URL: http://mini.local:8100/itr8.tech/
+  WWW_ROOT: /opt/homebrew/var/www
+  PAGES_DOMAIN: pages.lan.itr8.tech
 
 jobs:
   publish:
@@ -31,6 +33,12 @@ jobs:
     steps:
       - name: Check out
         uses: actions/checkout@v4
+
+      - name: Work out the site name
+        run: |
+          site=$(printf '%s' "${GITHUB_REPOSITORY#*/}" | tr 'A-Z._' 'a-z--')
+          echo "SITE_DIR=$WWW_ROOT/$site" >> "$GITHUB_ENV"
+          echo "SITE_URL=http://$site.$PAGES_DOMAIN/" >> "$GITHUB_ENV"
 
       - name: Sync to web root
         run: |
