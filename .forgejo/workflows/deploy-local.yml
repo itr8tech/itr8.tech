@@ -1,0 +1,55 @@
+# Publishes itr8.tech on the mini itself, for viewing on the LAN.
+#
+# The public site is unaffected: Forgejo still mirrors this repo to GitHub and
+# GitHub Pages publishes https://itr8.tech/ from there. This file lives in
+# .forgejo/workflows/, which GitHub ignores, so it only ever runs here.
+#
+# The runner runs this job directly on the mini (runs-on: mini, host mode), so
+# "deploying" is an rsync into a folder that a local web server (Caddy) serves:
+#
+#   /opt/homebrew/var/www/itr8.tech/  ->  http://mini.local:8100/itr8.tech/
+#
+# The site uses only relative links, so it works under a sub-path like that.
+name: Publish (local)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: publish-local-itr8-tech
+  cancel-in-progress: false
+
+env:
+  SITE_DIR: /opt/homebrew/var/www/itr8.tech
+  SITE_URL: http://mini.local:8100/itr8.tech/
+
+jobs:
+  publish:
+    runs-on: mini
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+
+      - name: Sync to web root
+        run: |
+          mkdir -p "$SITE_DIR"
+          # --delay-updates/--delete-delay: new files land all at once at the
+          # end, so a visitor never sees a half-updated site.
+          rsync -rlpt --delete-delay --delay-updates --human-readable --itemize-changes \
+            --exclude '.git/' \
+            --exclude '.github/' \
+            --exclude '.forgejo/' \
+            --exclude '.claude/' \
+            --exclude '.DS_Store' \
+            --exclude '/.gitignore' \
+            --exclude '/CNAME' \
+            --exclude '/README.md' \
+            ./ "$SITE_DIR/"
+
+      - name: Smoke test
+        run: |
+          # The page the server returns must be byte-identical to the one just pushed.
+          curl -fsS --max-time 20 "$SITE_URL" | cmp - index.html
+          echo "OK: $SITE_URL is serving ${GITHUB_SHA:0:7}"
